@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>活動報名</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #333; }
+    .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+    h1 { text-align: center; margin: 20px 0; color: #1565c0; }
+    .card { background: #fff; border-radius: 8px; padding: 24px; margin-bottom: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .card h2 { font-size: 18px; margin-bottom: 16px; color: #333; border-bottom: 2px solid #1565c0; padding-bottom: 8px; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 14px; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 16px; margin-bottom: 12px; }
+    input:focus, select:focus { outline: none; border-color: #1565c0; box-shadow: 0 0 0 2px rgba(21,101,192,0.2); }
+    .btn { display: inline-block; padding: 12px 24px; border: none; border-radius: 4px; font-size: 16px; font-weight: 600; cursor: pointer; width: 100%; text-align: center; }
+    .btn-primary { background: #1565c0; color: #fff; }
+    .btn-primary:hover { background: #0d47a1; }
+    .btn-primary:disabled { background: #bbb; cursor: not-allowed; }
+    .btn-danger { background: #c62828; color: #fff; }
+    .btn-secondary { background: #666; color: #fff; margin-top: 8px; }
+    .btn-sm { padding: 8px 16px; font-size: 14px; width: auto; }
+    .attendee-row { border: 1px solid #eee; border-radius: 4px; padding: 12px; margin-bottom: 8px; position: relative; }
+    .attendee-row .remove-btn { position: absolute; top: 8px; right: 8px; background: #c62828; color: #fff; border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-size: 14px; line-height: 24px; text-align: center; }
+    .tpfield { height: 40px; border: 1px solid #ddd; border-radius: 4px; padding: 10px; margin-bottom: 12px; }
+    .payment-section { display: none; }
+    .payment-section.visible { display: block; }
+    .session-option { padding: 12px; border: 2px solid #eee; border-radius: 4px; margin-bottom: 8px; cursor: pointer; }
+    .session-option:hover { border-color: #1565c0; }
+    .session-option.selected { border-color: #1565c0; background: #e3f2fd; }
+    .session-option.disabled { opacity: 0.5; cursor: not-allowed; }
+    .session-info { display: flex; justify-content: space-between; align-items: center; }
+    .session-price { font-weight: 700; color: #1565c0; }
+    .session-avail { font-size: 13px; color: #666; }
+    .error { color: #c62828; font-size: 13px; margin-top: -8px; margin-bottom: 8px; }
+    .overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center; }
+    .overlay.visible { display: flex; }
+    .overlay-content { background: #fff; padding: 32px; border-radius: 8px; text-align: center; }
+    .spinner { border: 4px solid #eee; border-top: 4px solid #1565c0; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 0 auto 16px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .order-summary { background: #e8f5e9; border-radius: 4px; padding: 16px; margin-bottom: 16px; }
+    .order-summary h3 { color: #2e7d32; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>活動報名</h1>
+
+    <!-- Step 1: Session Selection -->
+    <div class="card" id="session-card">
+      <h2>選擇場次</h2>
+      <div id="sessions-list">載入中...</div>
+    </div>
+
+    <!-- Step 2: Buyer Info -->
+    <div class="card">
+      <h2>買家資料</h2>
+      <label for="buyer-name">姓名 *</label>
+      <input type="text" id="buyer-name" required placeholder="請輸入姓名">
+      <label for="buyer-email">Email *</label>
+      <input type="email" id="buyer-email" required placeholder="example@email.com">
+      <label for="buyer-phone">電話 *</label>
+      <input type="tel" id="buyer-phone" required placeholder="0912345678">
+    </div>
+
+    <!-- Step 3: Attendees -->
+    <div class="card">
+      <h2>參加者</h2>
+      <div id="attendees-list"></div>
+      <button class="btn btn-secondary btn-sm" onclick="addAttendee()">+ 新增參加者</button>
+    </div>
+
+    <!-- Submit Registration -->
+    <button class="btn btn-primary" id="register-btn" onclick="submitRegistration()">送出報名</button>
+
+    <!-- Step 4: Payment (hidden until order created) -->
+    <div class="card payment-section" id="payment-section">
+      <h2>信用卡付款</h2>
+      <div class="order-summary" id="order-summary"></div>
+      <label>卡號</label>
+      <div class="tpfield" id="card-number"></div>
+      <div style="display:flex;gap:12px;">
+        <div style="flex:1"><label>到期日</label><div class="tpfield" id="card-expiration-date"></div></div>
+        <div style="flex:1"><label>CVV</label><div class="tpfield" id="card-ccv"></div></div>
+      </div>
+      <button class="btn btn-primary" id="pay-btn" disabled onclick="submitPayment()">確認付款</button>
+    </div>
+  </div>
+
+  <!-- Loading Overlay -->
+  <div class="overlay" id="loading-overlay">
+    <div class="overlay-content">
+      <div class="spinner"></div>
+      <p id="loading-text">處理中...</p>
+    </div>
+  </div>
+
+  <script src="https://js.tappaysdk.com/sdk/tpdirect/v5.19.2"></script>
+  <script>
+    let selectedSession = null;
+    let currentOrder = null;
+    let tappayReady = false;
+
+    // ─── Load Sessions ──────────────────────────────────────
+    async function loadSessions() {
+      try {
+        const res = await fetch('/api/sessions');
+        const { data } = await res.json();
+        const container = document.getElementById('sessions-list');
+        container.innerHTML = '';
+        data.forEach(s => {
+          const div = document.createElement('div');
+          const isFull = s.available_count <= 0;
+          div.className = 'session-option' + (isFull ? ' disabled' : '');
+          div.innerHTML = `
+            <div class="session-info">
+              <div><strong>${s.name}</strong><br><small>${s.date} ${s.time} | ${s.location || ''}</small></div>
+              <div style="text-align:right"><span class="session-price">NT$ ${s.price}</span><br><span class="session-avail">${isFull ? '已額滿' : '剩餘 ' + s.available_count + ' 名'}</span></div>
+            </div>`;
+          if (!isFull) {
+            div.onclick = () => selectSession(s, div);
+          }
+          container.appendChild(div);
+        });
+      } catch (err) {
+        document.getElementById('sessions-list').innerHTML = '<p class="error">載入場次失敗，請重新整理</p>';
+      }
+    }
+
+    function selectSession(session, el) {
+      document.querySelectorAll('.session-option').forEach(e => e.classList.remove('selected'));
+      el.classList.add('selected');
+      selectedSession = session;
+    }
+
+    // ─── Attendees ──────────────────────────────────────────
+    let attendeeCount = 0;
+    function addAttendee() {
+      attendeeCount++;
+      const container = document.getElementById('attendees-list');
+      const div = document.createElement('div');
+      div.className = 'attendee-row';
+      div.id = `attendee-${attendeeCount}`;
+      div.innerHTML = `
+        <button class="remove-btn" onclick="removeAttendee(${attendeeCount})">×</button>
+        <label>參加者姓名 *</label>
+        <input type="text" class="att-name" required placeholder="請輸入姓名">
+        <label>參加者 Email *</label>
+        <input type="email" class="att-email" required placeholder="example@email.com">`;
+      container.appendChild(div);
+    }
+
+    function removeAttendee(id) {
+      const el = document.getElementById(`attendee-${id}`);
+      if (el) el.remove();
+    }
+
+    // Add first attendee on load
+    addAttendee();
+
+    // ─── Submit Registration ────────────────────────────────
+    async function submitRegistration() {
+      // Validate
+      if (!selectedSession) { alert('請選擇場次'); return; }
+      const buyerName = document.getElementById('buyer-name').value.trim();
+      const buyerEmail = document.getElementById('buyer-email').value.trim();
+      const buyerPhone = document.getElementById('buyer-phone').value.trim();
+      if (!buyerName || !buyerEmail || !buyerPhone) { alert('請填寫完整買家資料'); return; }
+
+      const attendeeRows = document.querySelectorAll('.attendee-row');
+      if (attendeeRows.length === 0) { alert('至少需要 1 位參加者'); return; }
+      const attendees = [];
+      for (const row of attendeeRows) {
+        const name = row.querySelector('.att-name').value.trim();
+        const email = row.querySelector('.att-email').value.trim();
+        if (!name || !email) { alert('請填寫完整參加者資料'); return; }
+        attendees.push({ name, email });
+      }
+
+      showLoading('建立訂單中...');
+      try {
+        const res = await fetch('/api/orders/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: selectedSession.id,
+            buyer: { name: buyerName, email: buyerEmail, phone: buyerPhone },
+            attendees,
+          }),
+        });
+        const result = await res.json();
+        hideLoading();
+
+        if (!result.success) {
+          alert(result.message || '建立訂單失敗');
+          return;
+        }
+
+        currentOrder = result.data;
+
+        // Show order summary + payment section
+        document.getElementById('order-summary').innerHTML = `
+          <h3>訂單已建立</h3>
+          <p>訂單編號：${currentOrder.order_number}</p>
+          <p>場次：${currentOrder.session_name}</p>
+          <p>人數：${currentOrder.attendee_count} 人</p>
+          <p>金額：NT$ ${currentOrder.amount}</p>`;
+
+        document.getElementById('payment-section').classList.add('visible');
+        document.getElementById('register-btn').style.display = 'none';
+
+        // Initialize TapPay Fields
+        initTapPay();
+
+        // Scroll to payment
+        document.getElementById('payment-section').scrollIntoView({ behavior: 'smooth' });
+      } catch (err) {
+        hideLoading();
+        alert('網路錯誤，請重試');
+      }
+    }
+
+    // ─── TapPay Setup ───────────────────────────────────────
+    async function initTapPay() {
+      if (tappayReady) return;
+      try {
+        const configRes = await fetch('/api/config/tappay');
+        const { data: config } = await configRes.json();
+
+        TPDirect.setupSDK(config.app_id, config.app_key, config.server_type);
+        TPDirect.card.setup({
+          fields: {
+            number: { element: '#card-number', placeholder: '**** **** **** ****' },
+            expirationDate: { element: '#card-expiration-date', placeholder: 'MM / YY' },
+            ccv: { element: '#card-ccv', placeholder: 'CVV' },
+          },
+          styles: {
+            input: { color: '#333', 'font-size': '16px' },
+            '.valid': { color: '#2e7d32' },
+            '.invalid': { color: '#c62828' },
+          },
+        });
+
+        TPDirect.card.onUpdate(function(update) {
+          document.getElementById('pay-btn').disabled = !update.canGetPrime;
+        });
+
+        tappayReady = true;
+      } catch (err) {
+        console.error('TapPay init error:', err);
+        alert('付款系統載入失敗，請重新整理頁面');
+      }
+    }
+
+    // ─── Submit Payment ─────────────────────────────────────
+    function submitPayment() {
+      const payBtn = document.getElementById('pay-btn');
+      payBtn.disabled = true;
+      showLoading('付款處理中...');
+
+      TPDirect.card.getPrime(async function(result) {
+        if (result.status !== 0) {
+          hideLoading();
+          payBtn.disabled = false;
+          alert('信用卡資訊有誤，請重新輸入');
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prime: result.card.prime,
+              order_number: currentOrder.order_number,
+            }),
+          });
+          const data = await res.json();
+          hideLoading();
+
+          if (data.success && data.data.payment_status === 'paid') {
+            window.location.href = data.data.redirect;
+          } else if (data.success && data.data.payment_status === 'requires_3d') {
+            window.location.href = data.data.payment_url;
+          } else {
+            payBtn.disabled = false;
+            alert('付款失敗：' + (data.message || data.data?.bank_result_msg || '未知錯誤'));
+          }
+        } catch (err) {
+          hideLoading();
+          payBtn.disabled = false;
+          alert('網路錯誤，請重試');
+        }
+      });
+    }
+
+    // ─── Loading Overlay ────────────────────────────────────
+    function showLoading(text) {
+      document.getElementById('loading-text').textContent = text || '處理中...';
+      document.getElementById('loading-overlay').classList.add('visible');
+    }
+    function hideLoading() {
+      document.getElementById('loading-overlay').classList.remove('visible');
+    }
+
+    // ─── Init ───────────────────────────────────────────────
+    loadSessions();
+  </script>
+</body>
+</html>

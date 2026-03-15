@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>票券核銷</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #333; }
+    .container { max-width: 500px; margin: 0 auto; padding: 20px; }
+    h1 { text-align: center; margin: 20px 0; color: #1565c0; font-size: 22px; }
+    .card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 14px; }
+    input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 16px; margin-bottom: 12px; }
+    .btn { display: block; width: 100%; padding: 12px; border: none; border-radius: 4px; font-size: 16px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #1565c0; color: #fff; }
+    .btn-primary:hover { background: #0d47a1; }
+    .btn-stop { background: #c62828; color: #fff; margin-top: 8px; }
+    #scanner-container { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 16px; }
+    .result-card { padding: 20px; border-radius: 8px; margin-bottom: 16px; text-align: center; animation: fadeIn 0.3s; }
+    .result-success { background: #e8f5e9; border: 2px solid #2e7d32; }
+    .result-duplicate { background: #fff3e0; border: 2px solid #f9a825; }
+    .result-error { background: #ffebee; border: 2px solid #c62828; }
+    .result-icon { font-size: 48px; margin-bottom: 8px; }
+    .result-name { font-size: 20px; font-weight: 700; }
+    .result-msg { font-size: 14px; color: #666; margin-top: 4px; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>票券核銷</h1>
+
+    <!-- Staff Token -->
+    <div class="card" id="auth-section">
+      <label for="staff-token">Staff Token</label>
+      <input type="password" id="staff-token" placeholder="請輸入工作人員 Token">
+      <button class="btn btn-primary" onclick="startScanner()">開始掃碼</button>
+    </div>
+
+    <!-- Scanner -->
+    <div class="card hidden" id="scanner-section">
+      <div id="scanner-container"></div>
+      <button class="btn btn-stop" onclick="stopScanner()">停止掃碼</button>
+    </div>
+
+    <!-- Result -->
+    <div id="result-area"></div>
+
+    <!-- History -->
+    <div class="card hidden" id="history-section">
+      <h3 style="font-size:16px;margin-bottom:8px">核銷記錄</h3>
+      <div id="history-list" style="max-height:300px;overflow-y:auto"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <script>
+    let scanner = null;
+    let isProcessing = false;
+
+    // Load saved staff token
+    const savedToken = localStorage.getItem('staff_token');
+    if (savedToken) {
+      document.getElementById('staff-token').value = savedToken;
+    }
+
+    function startScanner() {
+      const token = document.getElementById('staff-token').value.trim();
+      if (!token) { alert('請輸入 Staff Token'); return; }
+      localStorage.setItem('staff_token', token);
+
+      document.getElementById('auth-section').classList.add('hidden');
+      document.getElementById('scanner-section').classList.remove('hidden');
+      document.getElementById('history-section').classList.remove('hidden');
+
+      scanner = new Html5Qrcode('scanner-container');
+      scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        onScanSuccess,
+        () => {} // ignore scan errors
+      ).catch(err => {
+        alert('無法開啟相機：' + err);
+        stopScanner();
+      });
+    }
+
+    function stopScanner() {
+      if (scanner) {
+        scanner.stop().then(() => {
+          scanner.clear();
+        }).catch(() => {});
+      }
+      document.getElementById('auth-section').classList.remove('hidden');
+      document.getElementById('scanner-section').classList.add('hidden');
+    }
+
+    async function onScanSuccess(qrToken) {
+      if (isProcessing) return;
+      isProcessing = true;
+
+      const staffToken = localStorage.getItem('staff_token');
+
+      try {
+        const res = await fetch('/api/checkin/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qr_token: qrToken, staff_token: staffToken }),
+        });
+        const result = await res.json();
+
+        if (result.success) {
+          showResult('success', '✓', result.data.attendee_name, `${result.data.session_name} | ${result.data.checked_in_at}`);
+          addHistory('success', result.data.attendee_name);
+        } else if (result.error === 'ALREADY_CHECKED_IN') {
+          showResult('duplicate', '⚠', '此票券已核銷', '');
+          addHistory('duplicate', qrToken.substring(0, 8) + '...');
+        } else if (result.error === 'INVALID_STAFF_TOKEN') {
+          showResult('error', '✗', 'Staff Token 無效', '請重新輸入');
+          stopScanner();
+        } else {
+          showResult('error', '✗', result.message || '核銷失敗', result.error || '');
+          addHistory('error', result.message || result.error);
+        }
+      } catch (err) {
+        showResult('error', '✗', '網路錯誤', '請確認網路連線');
+      }
+
+      // Auto-clear result after 3 seconds
+      setTimeout(() => {
+        document.getElementById('result-area').innerHTML = '';
+        isProcessing = false;
+      }, 3000);
+    }
+
+    function showResult(type, icon, title, subtitle) {
+      const classMap = { success: 'result-success', duplicate: 'result-duplicate', error: 'result-error' };
+      document.getElementById('result-area').innerHTML = `
+        <div class="result-card ${classMap[type]}">
+          <div class="result-icon">${icon}</div>
+          <div class="result-name">${title}</div>
+          <div class="result-msg">${subtitle}</div>
+        </div>`;
+    }
+
+    function addHistory(type, text) {
+      const colors = { success: '#2e7d32', duplicate: '#f9a825', error: '#c62828' };
+      const icons = { success: '✓', duplicate: '⚠', error: '✗' };
+      const time = new Date().toLocaleTimeString();
+      const div = document.createElement('div');
+      div.style.cssText = `padding:8px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center`;
+      div.innerHTML = `<span style="color:${colors[type]}">${icons[type]} ${text}</span><small style="color:#999">${time}</small>`;
+      const list = document.getElementById('history-list');
+      list.insertBefore(div, list.firstChild);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>報名結果</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; color: #333; }
+    .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+    h1 { text-align: center; margin: 20px 0; color: #1565c0; }
+    .card { background: #fff; border-radius: 8px; padding: 24px; margin-bottom: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 13px; font-weight: 700; }
+    .badge-paid { background: #e8f5e9; color: #2e7d32; }
+    .badge-pending { background: #fff3e0; color: #e65100; }
+    .badge-failed { background: #ffebee; color: #c62828; }
+    .badge-processing { background: #e3f2fd; color: #1565c0; }
+    .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f0f0f0; }
+    .info-row:last-child { border-bottom: none; }
+    .info-label { color: #666; }
+    .info-value { font-weight: 600; }
+    .attendee-item { padding: 12px; border: 1px solid #eee; border-radius: 4px; margin-bottom: 8px; }
+    .attendee-item .name { font-weight: 600; }
+    .attendee-item .status { font-size: 13px; color: #666; }
+    .error-msg { text-align: center; color: #c62828; padding: 40px; }
+    .back-link { display: block; text-align: center; margin-top: 20px; color: #1565c0; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>報名結果</h1>
+    <div id="content">
+      <p style="text-align:center">查詢中...</p>
+    </div>
+    <a href="/" class="back-link">← 返回報名頁</a>
+  </div>
+
+  <script>
+    async function loadOrder() {
+      const params = new URLSearchParams(window.location.search);
+      const orderNumber = params.get('order');
+      const email = params.get('email');
+
+      if (!orderNumber || !email) {
+        document.getElementById('content').innerHTML = '<p class="error-msg">缺少訂單資訊</p>';
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/orders/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order_number: orderNumber, buyer_email: email }),
+        });
+        const result = await res.json();
+
+        if (!result.success) {
+          document.getElementById('content').innerHTML = '<p class="error-msg">查無訂單或 Email 不符</p>';
+          return;
+        }
+
+        const d = result.data;
+        const badgeClass = {
+          paid: 'badge-paid', pending: 'badge-pending',
+          failed: 'badge-failed', processing: 'badge-processing',
+        }[d.payment_status] || 'badge-pending';
+
+        const statusText = {
+          paid: '已付款', pending: '待付款',
+          failed: '付款失敗', processing: '處理中',
+        }[d.payment_status] || d.payment_status;
+
+        let html = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+              <h2 style="font-size:18px;margin:0">訂單資訊</h2>
+              <span class="badge ${badgeClass}">${statusText}</span>
+            </div>
+            <div class="info-row"><span class="info-label">訂單編號</span><span class="info-value">${d.order_number}</span></div>
+            <div class="info-row"><span class="info-label">場次</span><span class="info-value">${d.session_name}</span></div>
+            <div class="info-row"><span class="info-label">日期</span><span class="info-value">${d.session_date} ${d.session_time}</span></div>
+            <div class="info-row"><span class="info-label">地點</span><span class="info-value">${d.session_location || '-'}</span></div>
+            <div class="info-row"><span class="info-label">金額</span><span class="info-value">NT$ ${d.amount}</span></div>
+            <div class="info-row"><span class="info-label">建立時間</span><span class="info-value">${d.created_at}</span></div>
+            ${d.paid_at ? `<div class="info-row"><span class="info-label">付款時間</span><span class="info-value">${d.paid_at}</span></div>` : ''}
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:18px;margin-bottom:16px">買家資訊</h2>
+            <div class="info-row"><span class="info-label">姓名</span><span class="info-value">${d.buyer.name}</span></div>
+            <div class="info-row"><span class="info-label">Email</span><span class="info-value">${d.buyer.email}</span></div>
+            <div class="info-row"><span class="info-label">電話</span><span class="info-value">${d.buyer.phone}</span></div>
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:18px;margin-bottom:16px">參加者 (${d.attendees.length} 人)</h2>
+            ${d.attendees.map(a => `
+              <div class="attendee-item">
+                <div class="name">${a.name}</div>
+                <div class="status">${a.email} | ${a.checkin_status === 'checked_in' ? '✓ 已報到' : '尚未報到'}</div>
+              </div>
+            `).join('')}
+          </div>`;
+
+        document.getElementById('content').innerHTML = html;
+      } catch (err) {
+        document.getElementById('content').innerHTML = '<p class="error-msg">查詢失敗，請稍後再試</p>';
+      }
+    }
+
+    loadOrder();
+  </script>
+</body>
+</html>
